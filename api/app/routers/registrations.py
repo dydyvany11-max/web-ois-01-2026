@@ -76,7 +76,7 @@ def list_participants(event_id: int, user: CurrentUser, session: SessionDep):
         select(Registration, User)
         .join(User, User.id == Registration.user_id)
         .where(Registration.event_id == event_id, Registration.status == "active")
-        .order_by(Registration.created_at)
+        .order_by(Registration.created_at, Registration.id)
     ).all()
     return [
         {"user_id": u.id, "full_name": u.full_name, "email": u.email, "created_at": r.created_at}

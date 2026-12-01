@@ -1,4 +1,13 @@
 const TIME_ZONE = 'Asia/Tomsk'
+const tomskInput = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+
+export function tomskDateTime(iso: string) {
+  const parts = Object.fromEntries(tomskInput.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]))
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` }
+}
 
 const dayMonth = new Intl.DateTimeFormat('ru-RU', { timeZone: TIME_ZONE, day: 'numeric', month: 'long' })
 const weekday = new Intl.DateTimeFormat('ru-RU', { timeZone: TIME_ZONE, weekday: 'short' })
