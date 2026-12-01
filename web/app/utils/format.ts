@@ -1,4 +1,14 @@
 const TIME_ZONE = 'Asia/Tomsk'
+const calendarDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+})
+
+export function tomskWeek(now = new Date()) {
+  const start = calendarDate.format(now)
+  const end = new Date(`${start}T00:00:00Z`)
+  end.setUTCDate(end.getUTCDate() + 7)
+  return { start, end: end.toISOString().slice(0, 10) }
+}
 
 const dayMonth = new Intl.DateTimeFormat('ru-RU', { timeZone: TIME_ZONE, day: 'numeric', month: 'long' })
 const weekday = new Intl.DateTimeFormat('ru-RU', { timeZone: TIME_ZONE, weekday: 'short' })
