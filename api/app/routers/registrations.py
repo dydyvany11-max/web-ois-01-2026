@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -54,6 +54,24 @@ def register(event_id: int, user: CurrentUser, session: SessionDep):
             raise HTTPException(status.HTTP_409_CONFLICT, "Вы уже записаны на это мероприятие") from exc
         raise
     return registration
+
+
+@router.delete("/me", status_code=204, summary="Отменить мою запись")
+def cancel_my_registration(event_id: int, user: CurrentUser, session: SessionDep):
+    event = session.get(Event, event_id, with_for_update=True)
+    if event is None:
+        raise HTTPException(404, "Мероприятие не найдено")
+    registration = session.scalar(select(Registration).where(
+        Registration.event_id == event_id, Registration.user_id == user.id,
+        Registration.status == "active",
+    ))
+    if registration is None:
+        raise HTTPException(404, "Активная запись не найдена")
+    if event.starts_at <= datetime.now(timezone.utc):
+        raise HTTPException(409, "Мероприятие уже началось")
+    registration.status = "cancelled"
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.get(

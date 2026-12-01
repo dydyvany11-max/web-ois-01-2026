@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, status, HTTPException, Response, Request
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, delete
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser
-from app.schemas import ErrorResponse, UserRead, RegisterRequest, LoginRequest
+from app.login import authenticate_password
+from app.schemas import ErrorResponse, UserRead, RegisterRequest, LoginRequest, PasswordChange
 from app.db import SessionDep, violated_constraint
 from app.models import User, AuthSession
 from app.security import (
@@ -47,17 +48,14 @@ def register(payload: RegisterRequest, session: SessionDep):
     "/login",
     response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
-    responses={401: {"model": ErrorResponse, "description": "Неверный логин или пароль"}},
+    responses={
+        401: {"model": ErrorResponse, "description": "Неверный логин или пароль"},
+        429: {"model": ErrorResponse, "description": "Превышено число попыток"},
+    },
     summary="Вход",
 )
 def login(payload: LoginRequest, response: Response, session: SessionDep):
-    user = session.scalars(
-        select(User).where(func.lower(User.email) == payload.email.strip().lower())
-    ).first()
-    if not verify_password(user.password_hash if user else None, payload.password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
-    if not user.is_active:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
+    user = authenticate_password(session, payload.email, payload.password)
 
     token = new_session_token()
     session.add(
@@ -79,6 +77,34 @@ def login(payload: LoginRequest, response: Response, session: SessionDep):
     )
 
     return user
+
+
+@router.post(
+    "/password", status_code=204, summary="Сменить пароль",
+    responses={**UNAUTHORIZED, 400: {"model": ErrorResponse, "description": "Неверный старый пароль"}},
+)
+def change_password(payload: PasswordChange, request: Request, user: CurrentUser, session: SessionDep):
+    user_id = user.id
+    current_hash = token_digest(request.cookies[SESSION_COOKIE])
+    locked_user = session.scalar(
+        select(User).where(User.id == user_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    still_authenticated = session.scalar(select(AuthSession.id).where(
+        AuthSession.user_id == user_id,
+        AuthSession.token_hash == current_hash,
+        AuthSession.expires_at > datetime.now(timezone.utc),
+    ))
+    if locked_user is None or not locked_user.is_active or still_authenticated is None:
+        raise HTTPException(401, "Нужно войти в систему")
+    if not verify_password(locked_user.password_hash, payload.old_password):
+        raise HTTPException(400, "Старый пароль неверен")
+    locked_user.password_hash = hash_password(payload.new_password)
+    session.execute(delete(AuthSession).where(
+        AuthSession.user_id == user_id, AuthSession.token_hash != current_hash,
+    ))
+    session.commit()
+    return Response(status_code=204)
 
 @router.post(
     "/loguot",
