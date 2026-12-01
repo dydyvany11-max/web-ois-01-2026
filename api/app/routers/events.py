@@ -46,22 +46,39 @@ def check_business_rules(data: dict, event_id: int | None = None) -> None:
             )
 
 
-@router.get("", response_model=EventPage, summary="Список мероприятий")
+@router.get(
+    "",
+    response_model=EventPage,
+    responses={422: {"model": ErrorResponse, "description": "Некорректные параметры списка"}},
+    summary="Список мероприятий",
+)
 def list_events(
     club_id: Annotated[int | None, Query(description="Только мероприятия этого клуба")] = None,
     date_from: Annotated[date | None, Query(description="Начиная с даты, включительно")] = None,
     date_to: Annotated[date | None, Query(description="По дату, включительно")] = None,
     page: Annotated[int, Query(ge=1, description="Номер страницы")] = 1,
     size: Annotated[int, Query(ge=1, le=100, description="Мероприятий на странице")] = 20,
+    room_id: Annotated[int | None, Query(description="Только мероприятия в указанной аудитории")] = None,
+    q: Annotated[
+        str | None,
+        Query(min_length=2, max_length=50, description="Часть названия без учёта регистра"),
+    ] = None,
 ):
-    """Мероприятия по возрастанию времени начала. Фильтры можно сочетать."""
-    events = sorted(storage.EVENTS.values(), key=lambda e: e["starts_at"])
+    """Мероприятия по возрастанию времени начала. Поле total учитывает все фильтры до пагинации."""
+    with storage.lock:
+        events = list(storage.EVENTS.values())
+    events.sort(key=lambda event: event["starts_at"])
     if club_id is not None:
         events = [e for e in events if e["club_id"] == club_id]
     if date_from is not None:
         events = [e for e in events if e["starts_at"].date() >= date_from]
     if date_to is not None:
         events = [e for e in events if e["starts_at"].date() <= date_to]
+    if room_id is not None:
+        events = [e for e in events if e["room_id"] == room_id]
+    if q is not None:
+        needle = q.casefold()
+        events = [e for e in events if needle in e["title"].casefold()]
 
     start = (page - 1) * size
     return {"items": events[start : start + size], "total": len(events), "page": page, "size": size}
@@ -69,7 +86,8 @@ def list_events(
 
 @router.get("/{event_id}", response_model=EventRead, responses=NOT_FOUND, summary="Одно мероприятие")
 def get_event(event_id: int):
-    return get_event_or_404(event_id)
+    with storage.lock:
+        return get_event_or_404(event_id)
 
 
 @router.post(
@@ -82,10 +100,11 @@ def get_event(event_id: int):
 def create_event(payload: EventCreate):
     """Проверяет, что аудитория свободна (BR-1) и вмещает всех участников (BR-6)."""
     data = payload.model_dump()
-    check_business_rules(data)
-    event = {"id": storage.next_event_id(), **data}
-    storage.EVENTS[event["id"]] = event
-    return event
+    with storage.lock:
+        check_business_rules(data)
+        event = {"id": storage.next_event_id(), **data}
+        storage.EVENTS[event["id"]] = event
+        return event
 
 
 @router.patch(
@@ -96,16 +115,18 @@ def create_event(payload: EventCreate):
 )
 def update_event(event_id: int, payload: EventUpdate):
     """Меняет только переданные поля. Результат проверяется по тем же правилам, что и при создании."""
-    event = get_event_or_404(event_id)
-    merged = {**event, **payload.model_dump(exclude_unset=True)}
-    try:
-        checked = EventCreate.model_validate(merged).model_dump()
-    except ValidationError as exc:
-        errors = exc.errors(include_url=False, include_context=False, include_input=False)
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, errors) from exc
-    check_business_rules(checked, event_id=event_id)
-    event.update(checked)
-    return event
+    updates = payload.model_dump(exclude_unset=True)
+    with storage.lock:
+        event = get_event_or_404(event_id)
+        try:
+            checked = EventCreate.model_validate({**event, **updates}).model_dump()
+        except ValidationError as exc:
+            errors = exc.errors(include_url=False, include_context=False, include_input=False)
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, errors) from exc
+        check_business_rules(checked, event_id=event_id)
+        updated_event = {"id": event_id, **checked}
+        storage.EVENTS[event_id] = updated_event
+        return updated_event
 
 
 @router.delete(
@@ -115,5 +136,6 @@ def update_event(event_id: int, payload: EventUpdate):
     summary="Удалить мероприятие",
 )
 def delete_event(event_id: int):
-    get_event_or_404(event_id)
-    del storage.EVENTS[event_id]
+    with storage.lock:
+        get_event_or_404(event_id)
+        del storage.EVENTS[event_id]

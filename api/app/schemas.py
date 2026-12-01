@@ -1,4 +1,15 @@
-from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+
+
+class ClubCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(
+        min_length=2,
+        max_length=100,
+        description="Название клуба после удаления пробелов по краям.",
+        examples=["Клуб робототехники"],
+    )
 
 
 class Club(BaseModel):
@@ -54,5 +65,11 @@ class EventPage(BaseModel):
     size: int
 
 
+class ValidationIssue(BaseModel):
+    type: str
+    loc: list[str | int]
+    msg: str
+
+
 class ErrorResponse(BaseModel):
-    detail: str = Field(examples=["Мероприятие не найдено"])
+    detail: str | list[ValidationIssue] = Field(examples=["Мероприятие не найдено"])
