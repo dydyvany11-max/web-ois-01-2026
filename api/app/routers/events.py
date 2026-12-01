@@ -90,7 +90,7 @@ def list_events(
         next_day = date_to + timedelta(days=1)
         query = query.where(Event.starts_at < datetime.combine(next_day, time.min, TOMSK))
 
-    total = session.scalar(select(func.count()).select_from(query.subquery()))
+    total = session.scalar(select(func.count()).select_from(query.with_only_columns(Event.id).subquery()))
     items = session.scalars(
         query.order_by(Event.starts_at, Event.id).offset((page - 1) * size).limit(size)
     ).all()

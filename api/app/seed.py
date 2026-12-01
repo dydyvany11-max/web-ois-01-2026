@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import Club, Event, Registration, Room, User
+from app.models import Club, Event, Registration, Room, Tag, User
 
 TOMSK = timezone(timedelta(hours=7))
 
@@ -37,25 +37,26 @@ def main() -> None:
         cowork = Room(name="Коворкинг", building="Научная библиотека", capacity=25)
         session.add_all([r214, r101, cowork])
 
+        lecture, tech, contest, movie = [Tag(name=name) for name in ("лекция", "IT", "турнир", "кино")]
         yandex = Event(
             club=it_club, room=r214, author=irina, title="Как устроен поиск Яндекса",
             description="Лекция выпускника о поисковых системах",
-            starts_at=nov(20, 18), ends_at=nov(20, 20), capacity=40, status="published",
+            starts_at=nov(20, 18), ends_at=nov(20, 20), capacity=40, status="published", tags=[lecture, tech],
         )
         tournament = Event(
             club=chess, room=r101, author=gleb, title="Турнир по шахматам",
             description="Блиц, контроль 5+3",
-            starts_at=nov(22, 12), ends_at=nov(22, 16), capacity=64, status="published",
+            starts_at=nov(22, 12), ends_at=nov(22, 16), capacity=64, status="published", tags=[contest],
         )
         git = Event(
             club=it_club, room=cowork, author=irina, title="Мастер-класс: Git без боли",
             description="Ветки, слияния и как не потерять работу",
-            starts_at=nov(24, 17), ends_at=nov(24, 19), capacity=2, status="published",
+            starts_at=nov(24, 17), ends_at=nov(24, 19), capacity=2, status="published", tags=[tech],
         )
         stalker = Event(
             club=cinema, room=r214, author=irina, title="Кино: «Сталкер»",
             description="Показ и обсуждение",
-            starts_at=nov(27, 18), ends_at=nov(27, 20, 45), capacity=40, status="pending",
+            starts_at=nov(27, 18), ends_at=nov(27, 20, 45), capacity=40, status="pending", tags=[movie],
         )
         cancelled = Event(
             club=chess, room=r214, author=gleb, title="Разбор партий чемпионата",
