@@ -3,7 +3,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI
-from sqladmin import Admin, ModelView, action
+from sqladmin import Admin, Flash, ModelView, action
 from sqladmin.audit import LoggingAuditBackend
 from sqladmin.authentication import AuthenticationBackend, get_current_user_id
 from sqlalchemy import func, select
@@ -112,8 +112,13 @@ class EventAdmin(ModelView, model=Event):
         pks = [pk for pk in request.query_params.get("pks", "").split(",") if pk]
         with SessionLocal() as session:
             for pk in pks:
-                event = session.get(Event, int(pk))
-                if event is not None and event.status == "pending":
+                event = session.get(Event, int(pk), with_for_update=True)
+                if event is not None and (
+                    event.status == "pending" or (new_status == "cancelled" and event.status == "published")
+                ):
+                    if new_status == "rejected" and not (event.reject_reason or "").strip():
+                        Flash.error(request, f"Укажите причину отклонения для «{event.title}».")
+                        continue
                     event.status = new_status
                     audit_log.info(
                         "audit action=%s identity=event pk=%s user_id=%s",
@@ -129,6 +134,10 @@ class EventAdmin(ModelView, model=Event):
     @action(name="reject", label="Отклонить", confirmation_message="Отклонить выбранные мероприятия?")
     async def reject(self, request: Request) -> RedirectResponse:
         return await self._set_status(request, "rejected")
+
+    @action(name="cancel", label="Отменить", confirmation_message="Отменить выбранные мероприятия?")
+    async def cancel(self, request: Request) -> RedirectResponse:
+        return await self._set_status(request, "cancelled")
 
 
 class ClubAdmin(ModelView, model=Club):

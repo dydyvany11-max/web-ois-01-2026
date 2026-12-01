@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 
@@ -19,8 +19,12 @@ TAGS = [
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     listener = asyncio.create_task(hub.listen())
-    yield
-    listener.cancel()
+    try:
+        yield
+    finally:
+        listener.cancel()
+        with suppress(asyncio.CancelledError):
+            await listener
 
 app = FastAPI(
     lifespan=lifespan,

@@ -8,7 +8,6 @@ from app.auth import CurrentUser, ensure_can_manage
 from app.db import SessionDep, violated_constraint
 from app.models import Event, Registration, User
 from app.schemas import ErrorResponse, Participant, RegistrationRead
-from app.live import notify_seats
 
 router = APIRouter(prefix="/api/events/{event_id}/registrations", tags=["Записи"])
 
@@ -48,7 +47,6 @@ def register(event_id: int, user: CurrentUser, session: SessionDep):
     registration = Registration(event_id=event_id, user_id=user.id)
     session.add(registration)
     try:
-        notify_seats(session, event_id)
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -96,6 +94,9 @@ def list_participants(event_id: int, user: CurrentUser, session: SessionDep):
     summary="Отменить свою запись",
 )
 def cancel_my_registration(event_id: int, user: CurrentUser, session: SessionDep):
+    event = session.get(Event, event_id, with_for_update=True)
+    if event is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
     registration = session.scalars(
         select(Registration).where(
             Registration.event_id == event_id,
@@ -105,8 +106,7 @@ def cancel_my_registration(event_id: int, user: CurrentUser, session: SessionDep
     ).first()
     if registration is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Вы не записаны на это мероприятие")
-    if registration.event.starts_at <= datetime.now(timezone.utc):
+    if event.starts_at <= datetime.now(timezone.utc):
         raise HTTPException(status.HTTP_409_CONFLICT, "Мероприятие уже началось — отменить запись нельзя")
     registration.status = "cancelled"
-    notify_seats(session, event_id)
     session.commit()

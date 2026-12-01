@@ -152,9 +152,12 @@ class AuthSession(Base):
 
     user: Mapped[User] = relationship()
 
-FREE_SEATS = Event.capacity - (
-    select(func.count())
-    .where(Registration.event_id == Event.id, Registration.status == "active")
-    .correlate(Event)
-    .scalar_subquery()
+FREE_SEATS = func.greatest(
+    Event.capacity - (
+        select(func.count())
+        .where(Registration.event_id == Event.id, Registration.status == "active")
+        .correlate(Event)
+        .scalar_subquery()
+    ),
+    0,
 )

@@ -53,4 +53,6 @@ export interface MyRegistration {
 export interface SeatsUpdate {
   event_id: number
   free_seats: number
+  status: string
+  capacity: number
 }

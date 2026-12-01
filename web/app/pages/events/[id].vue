@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { EventItem } from '~/types/api'
 
+definePageMeta({ key: route => route.path })
+
 const route = useRoute()
 const config = useRuntimeConfig()
 
@@ -20,7 +22,21 @@ const STATUS: Record<string, string> = {
   pending: 'На модерации',
   rejected: 'Отклонено',
   cancelled: 'Отменено',
+  unavailable: 'Запись недоступна',
 }
+
+const seats = useEventSeats(() => event.value!)
+const viewers = ref<number | null>(null)
+let closeViewers: (() => void) | undefined
+onMounted(() => {
+  if (!event.value) return
+  closeViewers = visibleEventSource(`/bff/live/events/${event.value.id}/viewers`, source => {
+    source.addEventListener('viewers', (message) => {
+      viewers.value = JSON.parse(message.data)
+    })
+  }, (connected) => { if (!connected) viewers.value = null })
+})
+onBeforeUnmount(() => closeViewers?.())
 
 const when = computed(() =>
     event.value ? `${formatDate(event.value.starts_at)}, ${formatTimeRange(event.value.starts_at, event.value.ends_at)}` : '',
@@ -51,6 +67,8 @@ useSeoMeta({
     <NuxtLink to="/" class="back">← Вся афиша</NuxtLink>
     <p class="card__club">{{ event.club?.name }}</p>
     <h1>{{ event.title }}</h1>
+    <p v-if="STATUS[seats.status]">{{ STATUS[seats.status] }}</p>
+    <p v-if="viewers !== null">Сейчас смотрят: {{ viewers }}</p>
 
     <dl class="facts">
       <dt>Когда</dt>
@@ -63,6 +81,6 @@ useSeoMeta({
 
     <p class="event__description">{{ event.description }}</p>
 
-    <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+    <RegisterButton v-if="seats.status === 'published'" :event="event" @changed="refresh()" />
   </article>
 </template>

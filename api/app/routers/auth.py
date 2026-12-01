@@ -81,10 +81,17 @@ def login(payload: LoginRequest, response: Response, session: SessionDep):
     return user
 
 @router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=UNAUTHORIZED,
+    summary="Выход",
+)
+@router.post(
     "/loguot",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=UNAUTHORIZED,
-    summary="Выход"
+    summary="Выход",
+    include_in_schema=False,
 )
 def logout(request: Request, response: Response, user: CurrentUser, session: SessionDep):
     token = request.cookies.get(SESSION_COOKIE, "")
